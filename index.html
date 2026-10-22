@@ -1112,8 +1112,9 @@ const CONFIG = {
   whatsapp: "971529086773",            // digits only, with 971 country code
   email: "skinbynastasija@gmail.com",
   location: "Dubai, UAE · address sent on confirmation",
-  openDays: [1,2,3,4,5,6],             // 0=Sun … 6=Sat
-  open: "10:00", close: "19:00",
+  openDays: [1,2,4,5,6],               // 0=Sun … 6=Sat (closed Wednesday and Sunday)
+  open: "10:30", close: "19:00",
+  openByDay: { 4: "08:30" },            // days that open at a different time (4 = Thursday)
   lunch: null,                          // no lunch break (to add one back: { start: "13:00", end: "14:00" })
   bufferMins: 10,                       // gap between clients
   consultTimes: ["09:00","09:30","19:00","19:30","20:00"],
@@ -1222,7 +1223,7 @@ $("#waFloat").href=wa(CONFIG.whatsapp,"Hi Nastasija, I found you on your website
 $("#locText").textContent=CONFIG.location;
 $("#footLoc").textContent=CONFIG.location.split("·")[0].trim();
 const dn=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-$("#hrsText").textContent=dn[CONFIG.openDays[0]]+" to "+dn[CONFIG.openDays[CONFIG.openDays.length-1]]+" · "+CONFIG.open+" to "+CONFIG.close;
+$("#hrsText").textContent=CONFIG.openDays.map(d=>dn[d]).join(", ")+" · "+CONFIG.open+" to "+CONFIG.close+Object.keys(CONFIG.openByDay||{}).map(d=>" · "+dn[d]+" from "+CONFIG.openByDay[d]).join("");
 $$("[data-copy]").forEach(b=>b.addEventListener("click",()=>{
   const el=$("#"+b.dataset.copy);
   const sel=()=>{const r=document.createRange();r.selectNodeContents(el);const s=getSelection();s.removeAllRanges();s.addRange(r);};
@@ -1266,9 +1267,10 @@ function busyOn(d){
   const s=new Date(d); s.setHours(0,0,0,0); const e=new Date(s); e.setDate(e.getDate()+1);
   return busy.filter(([a,b])=>a<e&&b>s).map(([a,b])=>[Math.max(0,(a-s)/60000),Math.min(1440,(b-s)/60000)]);
 }
+const openFor=d=>(CONFIG.openByDay||{})[d.getDay()]||CONFIG.open;
 function treatmentSlots(d, mins){
   if(!CONFIG.openDays.includes(d.getDay())) return [];
-  const open=toMin(CONFIG.open), close=toMin(CONFIG.close), buf=CONFIG.bufferMins;
+  const open=toMin(openFor(d)), close=toMin(CONFIG.close), buf=CONFIG.bufferMins;
   const blocks=busyOn(d).map(([a,b])=>[a-buf,b+buf]);          // keep 10 min between clients
   if(CONFIG.lunch) blocks.push([toMin(CONFIG.lunch.start),toMin(CONFIG.lunch.end)]); // lunch break
   const cands=new Set();
@@ -1754,7 +1756,7 @@ function dayFree(dstr,items,ybusy){
   // free windows inside opening hours, after appointments and the gap between clients
   const [y,m,d]=dstr.split("-").map(Number), day=new Date(y,m-1,d);
   if(!CONFIG.openDays.includes(day.getDay())) return null;
-  const O=toMin(CONFIG.open), C=toMin(CONFIG.close), buf=CONFIG.bufferMins;
+  const O=toMin(openFor(day)), C=toMin(CONFIG.close), buf=CONFIG.bufferMins;
   let taken=CONFIG.lunch?[[toMin(CONFIG.lunch.start),toMin(CONFIG.lunch.end)]]:[];
   (items||[]).forEach(x=>taken.push([toMin(x.from)-(x.k==="x"?0:buf),toMin(x.to)+(x.k==="x"?0:buf)]));
   if(Array.isArray(ybusy)){ const s=new Date(day), e=new Date(day); e.setDate(e.getDate()+1);
@@ -1770,7 +1772,8 @@ function dayStatus(dstr,items,ybusy){
   const free=dayFree(dstr,items,ybusy);
   if(free===null) return "closed";
   if(dstr<T) return "past";
-  const open=toMin(CONFIG.close)-toMin(CONFIG.open)-(CONFIG.lunch?toMin(CONFIG.lunch.end)-toMin(CONFIG.lunch.start):0);
+  const [yy,mm,dd]=dstr.split("-").map(Number);
+  const open=toMin(CONFIG.close)-toMin(openFor(new Date(yy,mm-1,dd)))-(CONFIG.lunch?toMin(CONFIG.lunch.end)-toMin(CONFIG.lunch.start):0);
   const freeMin=free.reduce((a,[s,e])=>a+(e-s),0);
   if((items||[]).some(x=>x.k==="x")&&freeMin===0) return "blocked";
   if(freeMin>=open-1) return "free";

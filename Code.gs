@@ -19,9 +19,10 @@ const SETTINGS = {
   OWNER_EMAIL: 'skinbynastasija@gmail.com',
   OWNER_WHATSAPP: '971529086773',
   TIMEZONE: 'Asia/Dubai',
-  OPEN: '10:00',
+  OPEN: '10:30',
   CLOSE: '19:00',
-  OPEN_DAYS: [1, 2, 3, 4, 5, 6],          // 0 = Sunday ... 6 = Saturday
+  OPEN_BY_DAY: { 4: '08:30' },            // days that open at a different time (4 = Thursday)
+  OPEN_DAYS: [1, 2, 4, 5, 6],             // 0 = Sunday ... 6 = Saturday (closed Wednesday and Sunday)
   LUNCH: ['13:00', '14:00'],
   BUFFER_MIN: 10,                          // gap between clients
   CONSULT_MIN: 20,
@@ -173,7 +174,7 @@ function slotProblem_(start, end) {
   const at = function (t) { return Utilities.parseDate(day + ' ' + t, tz, 'yyyy-MM-dd HH:mm'); };
   const dow = Number(fmt_(start, 'u')) % 7;                       // u: 1 = Monday ... 7 = Sunday
   if (SETTINGS.OPEN_DAYS.indexOf(dow) < 0) return 'closed';
-  if (start < at(SETTINGS.OPEN) || end > at(SETTINGS.CLOSE)) return 'closed';
+  if (start < at((SETTINGS.OPEN_BY_DAY || {})[dow] || SETTINGS.OPEN) || end > at(SETTINGS.CLOSE)) return 'closed';
   if (start < at(SETTINGS.LUNCH[1]) && end > at(SETTINGS.LUNCH[0])) return 'lunch';
   if (start < new Date()) return 'past';
   const buf = SETTINGS.BUFFER_MIN * 60000;
