@@ -394,10 +394,10 @@ body.no-wa footer{padding-bottom:0}
 .item .w b{font-weight:500;display:block;font-size:.92rem}
 .item .w span{color:var(--muted);font-size:.82rem;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item.s-reserved{border-left-color:#D9B45A}.item.s-paid{border-left-color:#7FA37A}.item.s-done{border-left-color:#B8AFA6}
-.item.s-cancel{border-left-color:#C98A84;opacity:.65}.item.s-noshow{border-left-color:#B5524A}.item.s-consult{border-left-color:#8FA9C2}.item.s-block{border-left-color:#B8AFA6;background:var(--nude)}
+.item.s-nodep{border-left-color:#6FA3A0}.item.s-cancel{border-left-color:#C98A84;opacity:.65}.item.s-noshow{border-left-color:#B5524A}.item.s-consult{border-left-color:#8FA9C2}.item.s-block{border-left-color:#B8AFA6;background:var(--nude)}
 @media (max-width:560px){.item{grid-template-columns:70px minmax(0,1fr)}.item .pill2{grid-column:2}.item [data-unblock]{grid-column:2;justify-self:start!important}}
 .pill2{font:500 .56rem var(--sans);letter-spacing:.16em;text-transform:uppercase;padding:5px 8px;white-space:nowrap;background:var(--nude);justify-self:start}
-.pill2.s-reserved{background:#F4E6C4}.pill2.s-paid{background:#DCE8D8}.pill2.s-done{background:#ECE7E2}.pill2.s-cancel{background:#F2DEDB}.pill2.s-noshow{background:#EFCFCB}.pill2.s-consult{background:#DDE6EF}
+.pill2.s-reserved{background:#F4E6C4}.pill2.s-paid{background:#DCE8D8}.pill2.s-done{background:#ECE7E2}.pill2.s-cancel{background:#F2DEDB}.pill2.s-noshow{background:#EFCFCB}.pill2.s-consult{background:#DDE6EF}.pill2.s-nodep{background:#D6E9E7}
 .empty-s{background:var(--white);border:1px dashed var(--cashmere);padding:24px;color:var(--muted);font-size:.9rem;text-align:center}
 .drawer{position:fixed;inset:0;z-index:70;display:flex;justify-content:flex-end;background:rgba(23,22,21,.25)}
 .drawer .pane{background:var(--porcelain);width:min(520px,100%);height:100%;overflow:auto;padding:clamp(20px,4vw,36px);display:grid;gap:18px;align-content:start}
@@ -465,6 +465,13 @@ body.no-wa .wa-float{display:none}
 .inc-bar{height:8px;background:var(--nude);border-radius:0 4px 4px 0;min-width:60px}
 .inc-bar i{display:block;height:100%;background:var(--champagne-d);border-radius:0 4px 4px 0}
 @media (max-width:560px){.inc-tbl .hide-s{display:none}}
+/* payments list (dashboard) */
+.pay-tbl tbody tr{cursor:pointer}.pay-tbl tbody tr:hover td{background:var(--porcelain)}
+.pay-tbl td small{display:block;color:var(--muted);font-size:.76rem}
+.pay-tbl tr.owed td.due{color:#9A3B34;font-weight:500}
+.pay-tbl tfoot td{font-weight:500;border-bottom:0}
+.pay-tbl .pill2.show-s{display:none}
+@media (max-width:560px){.pay-tbl td,.pay-tbl th{padding:9px 7px}.pay-tbl .pill2.show-s{display:inline-block;margin-top:5px;white-space:normal}.pay-tbl .yr{display:none}}
 /* yearly calendar (dashboard) */
 .yr-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 .yr-nav{display:flex;align-items:center;gap:10px}
@@ -1037,6 +1044,7 @@ html.gated .gate{display:grid;min-height:100vh;min-height:100dvh;place-items:cen
         <button role="tab" data-tab="agenda" aria-selected="true">Diary</button>
         <button role="tab" data-tab="year">Calendar</button>
         <button role="tab" data-tab="income">Income</button>
+        <button role="tab" data-tab="payments">Payments</button>
         <button role="tab" data-tab="bookings">Bookings</button>
         <button role="tab" data-tab="clients">Clients</button>
         <button role="tab" data-tab="consults">Consultations</button>
@@ -1546,8 +1554,9 @@ $("#ctAgain").onclick=()=>{$("#ctForm").reset(); $("#ctDone").classList.remove("
 /* ================= studio dashboard ================= */
 const ADM={token:null, demo:false, data:null, tab:"agenda", showPast:false, filter:"all", q:"", cq:""};
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
-const ST_CLASS={"Reserved, awaiting deposit":"reserved","Deposit paid":"paid","Completed":"done","Cancelled":"cancel","No show":"noshow","Reserved":"consult","Confirmed":"paid","Done":"done"};
-const BOOK_ST=["Reserved, awaiting deposit","Deposit paid","Completed","Cancelled","No show"];
+const ST_CLASS={"Reserved, awaiting deposit":"reserved","Deposit paid":"paid","No deposit needed":"nodep","Completed":"done","Cancelled":"cancel","No show":"noshow","Reserved":"consult","Confirmed":"paid","Done":"done"};
+// the booking system sends its own list when the dashboard loads, so the No deposit option only shows once the new Apps Script code is live
+let BOOK_ST=["Reserved, awaiting deposit","Deposit paid","No deposit needed","Completed","Cancelled","No show"];
 const CONS_ST=["Reserved","Confirmed","Done","Cancelled"];
 const todayStr=()=>ymd(new Date());
 const prettyDay=s=>{const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d).toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"});};
@@ -1597,6 +1606,7 @@ async function admFetch(){
   try{
     const r=await admCall("admin_data");
     if(!r||!r.ok){ if(!(r&&r.error==="auth")){ if(ADM.data){ admSay((r&&r.message)||"Couldn't refresh. Please try again.",true); } else { admShowLogin(); $("#admErr").textContent=(r&&r.message)||"Couldn't load the dashboard. Please log in again."; } } return; }
+    if(Array.isArray(r.bookingStatuses)&&r.bookingStatuses.length) BOOK_ST=r.bookingStatuses;
     ADM.data=r.data; admSay(""); admRender();
   }catch(e){ if(ADM.data){ admSay("Couldn't reach the booking system. Check the internet connection and try Refresh.",true); } else { admShowLogin(); $("#admErr").textContent="Couldn't reach the booking system. Check the internet connection and try again."; } }
 }
@@ -1649,7 +1659,7 @@ function admRender(){
     const base=b.textContent.replace(/\d+$/,"").trim(); const c=counts[b.dataset.tab];
     b.innerHTML=esc(base)+(c?`<span class="ct">${c}</span>`:"");
   });
-  ({agenda:renderAgenda,year:renderYear,income:renderIncome,bookings:renderBookings,clients:renderClients,consults:renderConsults,messages:renderMessages,block:renderBlock})[ADM.tab]();
+  ({agenda:renderAgenda,year:renderYear,income:renderIncome,payments:renderPayments,bookings:renderBookings,clients:renderClients,consults:renderConsults,messages:renderMessages,block:renderBlock})[ADM.tab]();
 }
 
 function bookingItem(b){
@@ -1842,6 +1852,7 @@ function openAddAppt(pref){
       <div class="field full"><span class="flabel">Deposit</span><div class="chips2" id="ap-st">
         <label class="chip2"><input type="radio" name="ap-st" value="Reserved, awaiting deposit"><span>Not paid yet</span></label>
         <label class="chip2"><input type="radio" name="ap-st" value="Deposit paid"><span>Deposit paid</span></label>
+        ${BOOK_ST.includes("No deposit needed")?`<label class="chip2"><input type="radio" name="ap-st" value="No deposit needed"><span>No deposit needed</span></label>`:""}
         <label class="chip2"><input type="radio" name="ap-st" value="Completed"><span>Already done (past)</span></label></div></div>
       <div class="field full"><label for="ap-no">Notes (optional)</label><textarea id="ap-no" rows="2"></textarea></div>
     </div>
@@ -2027,8 +2038,8 @@ function incShift(dir){
 function renderIncome(){
   const D=ADM.data, R=incRange(), amt=b=>Number(b["Total (AED)"])||0, dep=b=>Number(b["50% deposit (AED)"])||0;
   const inP=D.bookings.filter(b=>b.Date>=R.from&&b.Date<=R.to);
-  const done=inP.filter(b=>b.Status==="Completed"), paid=inP.filter(b=>b.Status==="Deposit paid"), waiting=inP.filter(b=>b.Status==="Reserved, awaiting deposit");
-  const earned=done.reduce((a,b)=>a+amt(b),0), upcoming=paid.reduce((a,b)=>a+amt(b),0), depIn=paid.reduce((a,b)=>a+dep(b),0);
+  const done=inP.filter(b=>b.Status==="Completed"), paid=inP.filter(b=>b.Status==="Deposit paid"||b.Status==="No deposit needed"), waiting=inP.filter(b=>b.Status==="Reserved, awaiting deposit");
+  const earned=done.reduce((a,b)=>a+amt(b),0), upcoming=paid.reduce((a,b)=>a+amt(b),0), depIn=paid.filter(b=>b.Status==="Deposit paid").reduce((a,b)=>a+dep(b),0);
   // by treatment (completed only)
   const by={}; done.forEach(b=>{ const k=b.Treatment||"Other"; (by[k]=by[k]||{n:0,t:0}); by[k].n++; by[k].t+=amt(b); });
   const rows=Object.entries(by).sort((a,b)=>b[1].t-a[1].t), max=rows.length?rows[0][1].t:0;
@@ -2050,7 +2061,7 @@ function renderIncome(){
     <div class="inc-tiles">
       <div><span>Earned</span><b>${fmt(earned)}</b><small>${done.length} completed treatment${done.length===1?"":"s"}</small></div>
       <div><span>Average per treatment</span><b>${fmt(done.length?Math.round(earned/done.length):0)}</b><small>completed only</small></div>
-      <div><span>Booked and paid deposit</span><b>${fmt(upcoming)}</b><small>${paid.length} booking${paid.length===1?"":"s"} · ${fmt(depIn)} deposits in</small></div>
+      <div><span>Booked and confirmed</span><b>${fmt(upcoming)}</b><small>${paid.length} booking${paid.length===1?"":"s"} · ${fmt(depIn)} deposits in</small></div>
       <div><span>Awaiting deposit</span><b>${waiting.length}</b><small>${fmt(waiting.reduce((a,b)=>a+amt(b),0))} if confirmed</small></div>
     </div>
     <p class="eyebrow" style="margin-bottom:10px">Earned by treatment</p>
@@ -2063,6 +2074,82 @@ function renderIncome(){
   $$("#admPane [data-im]").forEach(b=>b.onclick=()=>{ ADM.inc.mode=b.dataset.im; renderIncome(); });
   $("#incPrev").onclick=()=>incShift(-1); $("#incNext").onclick=()=>incShift(1);
   $("#incNow").onclick=()=>{ ADM.inc.ref=todayStr(); renderIncome(); };
+}
+
+/* ================= dashboard: payments list (who has paid and who hasn't) ================= */
+ADM.pay={mode:"month",ref:todayStr(),show:"all",q:""};
+function payInfo(b){
+  const tot=Number(b["Total (AED)"])||0, dep=Number(b["50% deposit (AED)"])||0;
+  switch(b.Status){
+    case "Completed": return {paid:tot,due:0,label:"Paid in full",count:true};
+    case "Deposit paid": return {paid:dep,due:Math.max(0,tot-dep),label:"Deposit paid, rest on the day",count:true};
+    case "No deposit needed": return {paid:0,due:tot,label:"No deposit, pays on the day",count:true};
+    case "No show": return {paid:0,due:0,label:"No show",count:false};
+    case "Cancelled": return {paid:0,due:0,label:"Cancelled",count:false};
+    default: return {paid:0,due:tot,label:"Not paid yet, "+fmt(dep)+" deposit due",count:true};
+  }
+}
+const PAY_SHOW=[["all","All"],["unpaid","Not paid yet"],["deposit","Deposit paid"],["nodep","No deposit needed"],["done","Paid in full"],["noshow","No show"],["cancel","Cancelled"]];
+const PAY_ST={unpaid:"Reserved, awaiting deposit",deposit:"Deposit paid",nodep:"No deposit needed",done:"Completed",noshow:"No show",cancel:"Cancelled"};
+function payRange(){
+  if(ADM.pay.mode==="all") return {from:"0000",to:"9999",label:"All dates"};
+  const keep=ADM.inc; ADM.inc={mode:ADM.pay.mode,ref:ADM.pay.ref}; const r=incRange(); ADM.inc=keep; return r;
+}
+function payShift(dir){
+  const [y,m,d]=ADM.pay.ref.split("-").map(Number), r=new Date(y,m-1,d);
+  if(ADM.pay.mode==="week") r.setDate(r.getDate()+7*dir); else if(ADM.pay.mode==="month") r.setMonth(r.getMonth()+dir,1); else r.setFullYear(r.getFullYear()+dir);
+  ADM.pay.ref=ymd(r); renderPayments();
+}
+function payList(){
+  const R=payRange(), q=ADM.pay.q.toLowerCase(), want=PAY_ST[ADM.pay.show];
+  const inP=ADM.data.bookings.filter(b=>String(b.Date)>=R.from&&String(b.Date)<=R.to);
+  const shown=inP.filter(b=>(want?b.Status===want:b.Status!=="Cancelled")&&(!q||[b.Name,b.Phone,b.Ref,b.Treatment].join(" ").toLowerCase().includes(q)))
+    .sort((a,b)=>(String(a.Date)+a.Start).localeCompare(String(b.Date)+b.Start));
+  return {R,inP,shown};
+}
+function renderPayments(){
+  const {R,inP,shown}=payList(), P=ADM.pay;
+  const live=inP.map(b=>[b,payInfo(b)]).filter(x=>x[1].count);
+  const booked=live.reduce((a,x)=>a+(Number(x[0]["Total (AED)"])||0),0), got=live.reduce((a,x)=>a+x[1].paid,0), due=live.reduce((a,x)=>a+x[1].due,0);
+  const unpaid=inP.filter(b=>b.Status===BOOK_ST[0]), nodep=inP.filter(b=>b.Status==="No deposit needed");
+  const tot=b=>Number(b["Total (AED)"])||0, sum=(l,f)=>l.reduce((a,b)=>a+f(b),0);
+  const rows=shown.map(b=>{ const i=payInfo(b), c=ST_CLASS[b.Status]||"reserved";
+    return `<tr class="${i.due&&b.Status===BOOK_ST[0]?"owed":""}" data-open="b:${esc(b.Ref)}" tabindex="0">
+      <td style="white-space:nowrap">${esc(shortDay(b.Date).replace(/ (\d{4})$/,""))}<span class="yr"> ${esc(String(b.Date).slice(0,4))}</span><small>${esc(b.Start)}</small></td>
+      <td>${esc(b.Name)}<small>${esc(b.Treatment)}${b["Add ons"]?" + "+esc(b["Add ons"]):""}</small><span class="pill2 show-s s-${c}">${esc(i.label)}</span></td>
+      <td class="num hide-s">${fmt(tot(b))}</td><td class="num">${i.count?fmt(i.paid):"–"}</td><td class="num due">${i.count?fmt(i.due):"–"}</td>
+      <td class="hide-s"><span class="pill2 s-${c}">${esc(i.label)}</span></td></tr>`; }).join("");
+  $("#admPane").innerHTML=`<div class="inc-nav"><div class="seg2" role="group" aria-label="Period">${["week","month","year","all"].map(m=>`<button type="button" data-pm="${m}" aria-pressed="${P.mode===m}">${m==="week"?"Week":m==="month"?"Month":m==="year"?"Year":"All"}</button>`).join("")}</div>
+      ${P.mode==="all"?`<strong>All dates</strong>`:`<button type="button" class="arr" id="payPrev" aria-label="Previous">‹</button><strong>${esc(R.label)}</strong><button type="button" class="arr" id="payNext" aria-label="Next">›</button>
+      <button type="button" class="sbtn" id="payNow">This ${P.mode}</button>`}</div>
+    <div class="inc-tiles">
+      <div><span>Booked</span><b>${fmt(booked)}</b><small>${live.length} booking${live.length===1?"":"s"}, cancelled and no shows left out</small></div>
+      <div><span>Paid so far</span><b>${fmt(got)}</b><small>deposits in and completed treatments</small></div>
+      <div><span>Still to collect</span><b>${fmt(due)}</b><small>balances and unpaid bookings</small></div>
+      <div><span>Not paid yet</span><b>${unpaid.length}</b><small>${unpaid.length?fmt(sum(unpaid,b=>Number(b["50% deposit (AED)"])||0))+" in deposits due":"everyone has paid"}${nodep.length?` · ${nodep.length} with no deposit needed`:""}</small></div>
+    </div>
+    <div class="adm-tools"><input id="payQ" placeholder="Search name, phone, treatment or reference" value="${esc(P.q)}">
+      <select id="payF" aria-label="Show">${PAY_SHOW.filter(([k])=>k!=="nodep"||BOOK_ST.includes("No deposit needed")).map(([k,l])=>`<option value="${k}" ${P.show===k?"selected":""}>${l}</option>`).join("")}</select>
+      <button type="button" class="sbtn" id="payCsv">Download for Excel</button></div>
+    ${shown.length?`<table class="inc-tbl pay-tbl"><thead><tr><th>Date</th><th>Client</th><th class="num hide-s">Price</th><th class="num">Paid</th><th class="num">To pay</th><th class="hide-s">Payment</th></tr></thead><tbody>${rows}</tbody>
+      <tfoot><tr><td colspan="2">Total · ${shown.length} booking${shown.length===1?"":"s"}</td><td class="num hide-s">${fmt(sum(shown.filter(b=>payInfo(b).count),tot))}</td><td class="num">${fmt(sum(shown,b=>payInfo(b).paid))}</td><td class="num">${fmt(sum(shown,b=>payInfo(b).due))}</td><td class="hide-s"></td></tr></tfoot></table>`
+      :`<div class="empty-s">No bookings to show for ${esc(R.label.toLowerCase()==="all dates"?"any date":R.label)}${P.show!=="all"?" with this payment status":""}.</div>`}
+    <p class="note" style="margin-top:16px">Tap a booking to open it and change its status. <b>Completed</b> counts as paid in full. <b>Deposit paid</b> counts the 50% deposit as paid and the rest as due on the day. <b>No deposit needed</b> counts the full price as due on the day.</p>`;
+  $$("#admPane [data-pm]").forEach(b=>b.onclick=()=>{ ADM.pay.mode=b.dataset.pm; renderPayments(); });
+  if($("#payPrev")){ $("#payPrev").onclick=()=>payShift(-1); $("#payNext").onclick=()=>payShift(1); $("#payNow").onclick=()=>{ ADM.pay.ref=todayStr(); renderPayments(); }; }
+  $("#payQ").oninput=e=>{ ADM.pay.q=e.target.value; const pos=e.target.selectionStart; renderPayments(); const i=$("#payQ"); i.focus(); i.setSelectionRange(pos,pos); };
+  $("#payF").onchange=e=>{ ADM.pay.show=e.target.value; renderPayments(); };
+  $("#payCsv").onclick=payCsv;
+  $$("#admPane tr[data-open]").forEach(el=>el.onkeydown=e=>{ if(e.key==="Enter") el.click(); });
+  wireOpen();
+}
+function payCsv(){
+  const {R,shown}=payList(), q=v=>{ const t=String(v==null?"":v); return /[",\n]/.test(t)?`"${t.replace(/"/g,'""')}"`:t; };
+  const lines=[["Date","Start","Reference","Client","Phone","Treatment","Add ons","Price (AED)","Paid (AED)","To pay (AED)","Status","Payment"]]
+    .concat(shown.map(b=>{ const i=payInfo(b); return [b.Date,b.Start,b.Ref,b.Name,b.Phone,b.Treatment,b["Add ons"],Number(b["Total (AED)"])||0,i.paid,i.due,b.Status,i.label]; }));
+  const blob=new Blob(["\ufeff"+lines.map(r=>r.map(q).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="By-Nastasija-payments-"+R.label.replace(/[^A-Za-z0-9]+/g,"-")+".csv";
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500);
 }
 
 function wireOpen(){ $$("#admPane [data-open]").forEach(el=>el.onclick=()=>{ const [k,id]=el.dataset.open.split(/:(.+)/); if(k==="b") openBooking(id); else if(k==="c") openConsult(id); else openClient(id); }); }
@@ -2088,16 +2175,18 @@ function openBooking(ref){
     <div class="field"><label for="dr-st">Status</label><select id="dr-st">${BOOK_ST.map(s=>`<option ${s===b.Status?"selected":""}>${s}</option>`).join("")}</select></div>
     <p class="adm-msg" id="drMsg"></p>
     <div class="row-btns"><button type="button" class="sbtn gold" id="drSave">Save status</button>
-      <a class="sbtn" target="_blank" rel="noopener" href="${wa(p,admDepositMsg(b))}">Send deposit message</a>
+      ${b.Status===BOOK_ST[0]&&BOOK_ST.includes("No deposit needed")?`<button type="button" class="sbtn" id="drNoDep">No deposit needed</button>`:""}
+      ${b.Status===BOOK_ST[0]||b.Status==="Deposit paid"?`<a class="sbtn" target="_blank" rel="noopener" href="${wa(p,admDepositMsg(b))}">Send deposit message</a>`:""}
       <a class="sbtn" target="_blank" rel="noopener" href="${wa(p)}">WhatsApp client</a>
       <button type="button" class="sbtn" id="drClient">Client profile</button><button type="button" class="sbtn" id="drAmend">Amend / move</button></div>
-    <p class="note">Deposit received? Set the status to Deposit paid and the calendar event turns green. Cancelled frees the time on the website.</p>`);
+    <p class="note">Deposit received? Set the status to Deposit paid and the calendar event turns green.${BOOK_ST.includes("No deposit needed")?" Regular client, or not asking for a deposit this time? Choose No deposit needed and the booking stays in your diary as confirmed.":""} Cancelled frees the time on the website.</p>`);
   $("#drSave").onclick=()=>{
     const st=$("#dr-st").value, prev=b.Status; if(st===prev){ $("#drMsg").textContent="That is already the status."; return; }
     b.Status=st; admRender();
     $("#drMsg").textContent=ADM.demo?"Demo: status changed (not saved).":"Saved ✓ Your calendar is updating in the background, you can close this.";
     bgSave("The status for "+b.Name,"admin_status",{kind:"booking",ref:b.Ref,status:st},()=>{ if(st==="Cancelled") loadBusy(); },()=>{ b.Status=prev; admRender(); });
   };
+  if($("#drNoDep")) $("#drNoDep").onclick=()=>{ $("#dr-st").value="No deposit needed"; $("#drSave").click(); $("#drNoDep").remove(); };
   $("#drClient").onclick=()=>openClient(p);
   $("#drAmend").onclick=()=>openAmend(b);
   wireNote("booking",b);
@@ -2207,6 +2296,7 @@ function demoData(){
     B("BN-D1A002",0,"14:00","15:30","Customised Circadia Treatment","Sample Client B","+971500000002",700,"Reserved, awaiting deposit","Returning"),
     B("BN-D1A003",1,"11:00","12:30","Microneedling with Salmon DNA & Exosomes","Sample Client C","+971500000003",700,"Deposit paid","Returning"),
     B("BN-D1A004",3,"10:00","12:00","Eyebrows (PMU)","Sample Client A","+971500000001",1200,"Reserved, awaiting deposit","Returning"),
+    B("BN-D1A007",2,"15:00","16:30","Glow & Go Facial","Sample Client C","+971500000003",500,"No deposit needed","Added by Nastasija"),
     B("BN-D1A005",-14,"10:00","11:30","PHformula Resurfacing Peel","Sample Client A","+971500000001",700,"Completed","Returning"),
     B("BN-D1A006",-7,"15:00","16:30","SPMU Top Up","Sample Client C","+971500000003",400,"Completed","Returning")
   ];
