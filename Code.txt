@@ -83,7 +83,15 @@ const ADDONS = {
   bothtint: { name: 'Brow tint and lash tint', mins: 15, price: 80 }
 };
 
-const BOOKING_STATUSES = ['Reserved, awaiting deposit', 'Deposit paid', 'Completed', 'Cancelled', 'No show'];
+const BOOKING_STATUSES = ['Reserved, awaiting deposit', 'Deposit paid', 'No deposit needed', 'Completed', 'Cancelled', 'No show'];
+/* how each status shows in Google Calendar ('No deposit needed' = regular clients or bookings Nastasija confirms without a deposit) */
+const STATUS_LOOK = {
+  'Deposit paid':      { title: 'DEPOSIT PAID ✓',      color: 'GREEN' },
+  'No deposit needed': { title: 'CONFIRMED · NO DEPOSIT', color: 'PALE_GREEN' },
+  'Completed':         { title: 'DONE ✓',              color: 'GRAY' },
+  'No show':           { title: 'NO SHOW',             color: 'RED' }
+};
+function lookFor_(status) { return STATUS_LOOK[status] || { title: 'AWAITING DEPOSIT', color: 'YELLOW' }; }
 const CONSULT_STATUSES = ['Reserved', 'Confirmed', 'Done', 'Cancelled'];
 
 const HEAD = {
@@ -162,7 +170,14 @@ function setup() {
 }
 function setStatusRule_(sh, list) {
   const rule = SpreadsheetApp.newDataValidation().requireValueInList(list, true).setAllowInvalid(false).build();
-  sh.getRange(2, 3, 1000, 1).setDataValidation(rule);
+  sh.getRange(2, 3, Math.max(1000, sh.getMaxRows() - 1), 1).setDataValidation(rule);
+}
+/* adds new statuses (like No deposit needed) to the sheet's dropdown the first time the new code runs */
+function ensureStatusRule_() {
+  const props = PropertiesService.getScriptProperties(), want = BOOKING_STATUSES.join('|');
+  if (props.getProperty('BOOKING_STATUS_RULE') === want) return;
+  setStatusRule_(sheet_('Bookings'), BOOKING_STATUSES);
+  props.setProperty('BOOKING_STATUS_RULE', want);
 }
 // opened once per request and reused (opening the sheet is the slowest step)
 let SS_CACHE = null, CAL_CACHE = null, SHEET_CACHE = {};
@@ -514,16 +529,12 @@ function applyStatus_(name, row, status, quiet) {
     const r = sh.getRange(row, 1, 1, HEAD.Bookings.length).getValues()[0];
     const ev = r[16] ? cal_().getEventById(r[16]) : null;
     if (ev) {
-      const base = r[6] + ' · ' + r[8];
-      if (status === 'Deposit paid') {
-        ev.setTitle('DEPOSIT PAID ✓ · ' + base); ev.setColor(CalendarApp.EventColor.GREEN);
-        if (!quiet && normPhone_(r[9]).length >= 11) sendTemplate_(normPhone_(r[9]), 'confirmed', [String(r[8]).split(' ')[0], r[6], pretty_(ev.getStartTime())]);
+      if (status === 'Cancelled') { ev.deleteEvent(); sh.getRange(row, 17).setValue(''); }
+      else if (BOOKING_STATUSES.indexOf(status) >= 0) {
+        ev.setTitle(titleFor_(status, r[6], r[8])); ev.setColor(CalendarApp.EventColor[lookFor_(status).color]);
+        if (status === 'Deposit paid' && !quiet && normPhone_(r[9]).length >= 11) sendTemplate_(normPhone_(r[9]), 'confirmed', [String(r[8]).split(' ')[0], r[6], pretty_(ev.getStartTime())]);
+        ev.setDescription(String(ev.getDescription()).replace(/^Status: .*$/m, 'Status: ' + status));
       }
-      else if (status === BOOKING_STATUSES[0]) { ev.setTitle('AWAITING DEPOSIT · ' + base); ev.setColor(CalendarApp.EventColor.YELLOW); }
-      else if (status === 'Completed') { ev.setTitle('DONE ✓ · ' + base); ev.setColor(CalendarApp.EventColor.GRAY); }
-      else if (status === 'No show') { ev.setTitle('NO SHOW · ' + base); ev.setColor(CalendarApp.EventColor.RED); }
-      else if (status === 'Cancelled') { ev.deleteEvent(); sh.getRange(row, 17).setValue(''); }
-      if (status !== 'Cancelled') ev.setDescription(String(ev.getDescription()).replace(/^Status: .*$/m, 'Status: ' + status));
     }
     refreshClient_(normPhone_(r[9]));
   }
@@ -585,8 +596,7 @@ function adminBook_(d) {
 
 /* ===================== amend (move or change) an appointment ===================== */
 function titleFor_(status, tname, name) {
-  const pre = { 'Deposit paid': 'DEPOSIT PAID ✓', 'Completed': 'DONE ✓', 'No show': 'NO SHOW' }[status] || 'AWAITING DEPOSIT';
-  return pre + ' · ' + tname + ' · ' + name;
+  return lookFor_(status).title + ' · ' + tname + ' · ' + name;
 }
 function clashes_(start, end, ownId) {
   const buf = SETTINGS.BUFFER_MIN * 60000;
@@ -630,7 +640,7 @@ function amendBooking_(d) {
       ev = cal_().createEvent(titleFor_(status, tname, name), start, end, { description: desc });
       sh.getRange(row, 17).setValue(ev.getId());
     }
-    ev.setColor({ 'Deposit paid': CalendarApp.EventColor.GREEN, 'Completed': CalendarApp.EventColor.GRAY, 'No show': CalendarApp.EventColor.RED }[status] || CalendarApp.EventColor.YELLOW);
+    ev.setColor(CalendarApp.EventColor[lookFor_(status).color]);
   }
   if (phone) upsertClient_(phone, clean_(d.name), email, d.date);
   if (oldPhone && oldPhone !== phone) refreshClient_(oldPhone);
@@ -713,6 +723,7 @@ function checkSession_(token) {
 }
 function admin_(d) {
   const a = d.action;
+  try { ensureStatusRule_(); } catch (e) { console.error('Status dropdown not updated', e); }
   if (a === 'admin_data') return { ok: true, data: dashboardData_(), bookingStatuses: BOOKING_STATUSES, consultStatuses: CONSULT_STATUSES };
   if (a === 'admin_form') return formById_(d.id);
   if (a === 'admin_book') return adminBook_(d);
@@ -844,7 +855,7 @@ function sendReminders() {
   if (!waEnabled_()) return;
   const tz = SETTINGS.TIMEZONE, tomorrow = fmt_(new Date(Date.now() + 864e5), 'yyyy-MM-dd');
   ss_().getSheetByName('Bookings').getDataRange().getValues().slice(1).forEach(function (r) {
-    if (dstr_(r[3]) !== tomorrow || r[2] !== 'Deposit paid') return;
+    if (dstr_(r[3]) !== tomorrow || (r[2] !== 'Deposit paid' && r[2] !== 'No deposit needed')) return;
     sendTemplate_(normPhone_(r[9]), 'reminder', [String(r[8]).split(' ')[0], r[6], 'tomorrow at ' + (r[4] instanceof Date ? fmt_(r[4], 'HH:mm') : r[4])]);
   });
   ss_().getSheetByName('Consultations').getDataRange().getValues().slice(1).forEach(function (r) {
